@@ -1,4 +1,4 @@
-# selenium-editor
+# SideKit
 What this GUI lets you do
 
 Create / open / save .side projects
