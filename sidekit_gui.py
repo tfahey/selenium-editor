@@ -1,3 +1,94 @@
+#!/usr/bin/env python3
+"""
+sidekit_gui.py
+===============
+
+A cross‑platform Tkinter graphical interface for the SideKit library,
+providing an intuitive way to create, edit, view, and validate Selenium
+IDE `.side` project files without writing code.
+
+This GUI wraps the functionality in `sidekit.py` and adds:
+
+- Test browser (view/add/rename/delete tests)
+- Command editor (add/edit/delete Selenium IDE commands)
+- Suite management (create suites, assign tests, inspect suite metadata)
+- Project‑level editing (name, base URL)
+- File operations (new, open, save, save‑as)
+- Automated validation of test/suite references
+- Change‑tracking with unsaved‑changes indicator
+
+----------------------------------------------------------------------
+PURPOSE
+----------------------------------------------------------------------
+The GUI aims to be a simple, script‑free editor for `.side` files,
+useful for:
+
+- QA engineers who prefer a visual editor
+- Developers who need to inspect `.side` files quickly
+- Anyone generating `.side` tests programmatically but needing a GUI
+  to audit or refine the output
+- Tools that ship `.side` files and want an editor on all OSes
+
+It is designed to be **100% offline** and does not execute tests.
+
+----------------------------------------------------------------------
+BASIC USAGE
+----------------------------------------------------------------------
+
+Run directly:
+    $ python3 sidekit_gui.py
+
+Open an existing `.side` project, or create a new one.
+
+To test Tkinter installation:
+    $ python3 -m tkinter
+
+If a window appears, Tk is working.
+
+----------------------------------------------------------------------
+DEPENDENCIES
+----------------------------------------------------------------------
+- Standard Python installation with Tkinter support.
+- Requires `sidekit.py` to be located in the same directory or on PATH.
+
+No external packages are required.
+
+----------------------------------------------------------------------
+PLATFORM SUPPORT
+----------------------------------------------------------------------
+Runs on:
+
+- **macOS Sequoia** (via python.org or Homebrew Python with Tk)
+- **Ubuntu / Debian / Linux** (requires package `python3-tk`)
+- **Windows 10/11** (Tkinter is included with python.org installers)
+
+Recommended setup on macOS:
+    $ brew install python
+    $ python3 -m tkinter
+
+----------------------------------------------------------------------
+PACKAGING NOTES
+----------------------------------------------------------------------
+You can bundle this GUI into a standalone application using PyInstaller:
+
+macOS:
+    $ pyinstaller --windowed --name SideKitGUI sidekit_gui.py
+
+Windows:
+    $ pyinstaller --noconsole --name SideKitGUI sidekit_gui.py
+
+Linux:
+    $ pyinstaller --noconsole --name sidekit-gui sidekit_gui.py
+
+----------------------------------------------------------------------
+AUTHORSHIP
+----------------------------------------------------------------------
+Part of the SideKit toolset, providing a friendly GUI layer on top of
+the core `.side` project manipulation library.
+Copyright 2026 Thomas Fahey. Licensed under the MIT License.
+Author: Thomas Fahey
+Date: 2026-01-28
+"""
 # sidekit_gui.py
 # Cross-platform GUI for SideKit (Python 3.14.2)
 # Runs on macOS, Ubuntu, and Windows using stdlib Tkinter/ttk only.

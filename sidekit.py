@@ -1,3 +1,84 @@
+#!/usr/bin/env python3
+"""
+sidekit.py
+==========
+
+A pure‑Python library for creating, loading, editing, and validating
+**Selenium IDE .side project files**. The `.side` format is standard JSON
+containing project metadata, test cases, commands, and test suites.
+
+This module provides a high‑level object model:
+
+- `SideProject`  – represents an entire .side project
+- `SideTest`     – represents a single test case
+- `SideCommand`  – represents a Selenium IDE command (open, click, etc.)
+- `SideSuite`    – represents a suite grouping multiple tests
+
+It also includes a built‑in command‑line interface for quick automation.
+
+----------------------------------------------------------------------
+PURPOSE
+----------------------------------------------------------------------
+This module is meant for developers who need to *programmatically
+generate, inspect, or transform* Selenium IDE `.side` files, including:
+
+- Bulk editing test steps
+- Generating tests via scripts
+- Validating and repairing existing `.side` projects
+- Integrating with CI/CD pipelines or tooling that needs to emit `.side`
+
+It avoids any Selenium runtime dependencies and operates strictly on the
+JSON project model. The produced files remain fully compatible with
+Selenium IDE and the official `selenium-side-runner`.
+
+----------------------------------------------------------------------
+BASIC USAGE
+----------------------------------------------------------------------
+
+Create a new project:
+    >>> from sidekit import SideProject
+    >>> p = SideProject.create("My Project", "https://example.com")
+    >>> t = p.add_test("Open Home")
+    >>> p.add_command(t.id, "open", "/")
+    >>> p.save("test.side")
+
+Load and modify an existing file:
+    >>> proj = SideProject.load("test.side")
+    >>> test = proj.get_test(name="Open Home")
+    >>> proj.add_command(test.id, "assertTitle", "Example Domain")
+    >>> proj.save("test.side")
+
+Validate suite integrity:
+    >>> proj.validate()
+
+----------------------------------------------------------------------
+COMMAND‑LINE MODE
+----------------------------------------------------------------------
+Execute:
+    $ python sidekit.py --help
+
+Examples:
+    $ python sidekit.py create myproj.side --name "Demo" --base-url https://example.com
+    $ python sidekit.py add-test myproj.side --name "Login"
+    $ python sidekit.py add-command myproj.side --test-name Login --command click --target "#submit"
+    $ python sidekit.py validate myproj.side
+
+----------------------------------------------------------------------
+PLATFORM NOTES
+----------------------------------------------------------------------
+This module has **no external dependencies** and works on all Python
+versions ≥ 3.9, including Python 3.14.x. It is safe to use on macOS,
+Linux, and Windows.
+
+----------------------------------------------------------------------
+AUTHORSHIP
+----------------------------------------------------------------------
+Created as part of the SideKit toolset enabling structured manipulation
+of Selenium IDE project files.
+Copyright 2026 Thomas Fahey. Licensed under the MIT License.
+Author: Thomas Fahey
+Date: 2026-01-28
+"""
 # sidekit.py
 # Compatible with Python 3.14.2
 from __future__ import annotations
