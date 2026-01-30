@@ -96,6 +96,7 @@ Date: 2026-01-28
 
 from __future__ import annotations
 
+import cmd
 import json
 import os
 import sys
@@ -149,6 +150,7 @@ class SideKitGUI(tk.Tk):
         self.project: Optional[SideProject] = None
         self.current_path: Optional[Path] = None
         self.dirty = False  # unsaved changes tracking
+        self.editing_command_id: str | None = None
 
         self._build_menu()
         self._build_main()
@@ -245,7 +247,8 @@ class SideKitGUI(tk.Tk):
         self.commands.column("comment", width=220, anchor="w")
 
         self.commands.pack(fill="both", expand=True, pady=(6, 4))
-        self.commands.bind("<Double-1>", lambda e: self.edit_selected_command_dialog())
+        self.commands.bind("<Double-1>", lambda e: self.populate_editor_from_selected_command())
+        self.commands.bind("<<TreeviewSelect>>", lambda e: self.populate_editor_from_selected_command())
 
         # Command editor row
         editor = ttk.LabelFrame(right, text="Add / Edit Command")
@@ -257,7 +260,9 @@ class SideKitGUI(tk.Tk):
         self.var_cmt = tk.StringVar()
 
         ttk.Label(editor, text="Command").grid(row=0, column=0, sticky="w", padx=6, pady=4)
-        ttk.Entry(editor, textvariable=self.var_cmd, width=22).grid(row=0, column=1, sticky="we", padx=6, pady=4)
+        self.entry_cmd = ttk.Entry(editor, textvariable=self.var_cmd, width=22)
+        self.entry_cmd.grid(row=0, column=1, sticky="we", padx=6, pady=4)
+        # ttk.Entry(editor, textvariable=self.var_cmd, width=22).grid(row=0, column=1, sticky="we", padx=6, pady=4)
 
         ttk.Label(editor, text="Target").grid(row=0, column=2, sticky="w", padx=6, pady=4)
         ttk.Entry(editor, textvariable=self.var_tgt).grid(row=0, column=3, sticky="we", padx=6, pady=4)
@@ -274,19 +279,42 @@ class SideKitGUI(tk.Tk):
         row_btns = ttk.Frame(right)
         row_btns.pack(fill="x", pady=(6, 4))
         ttk.Button(row_btns, text="Add Command", command=self.add_command_from_fields).pack(side="left")
-        ttk.Button(row_btns, text="Edit Selected", command=self.edit_selected_command_dialog).pack(side="left", padx=4)
+        ttk.Button(row_btns, text="Apply Changes", command=self.apply_editor_to_selected_command).pack(side="left", padx=4)
         ttk.Button(row_btns, text="Delete Selected", command=self.delete_selected_command).pack(side="left")
+        ttk.Button(row_btns, text="Clear", command=self.clear_command_editor).pack(side="left", padx=4)
         ttk.Button(row_btns, text="Save", command=self.save_project).pack(side="right")
 
         # Status bar
         self.status = StatusBar(self)
         self.status.pack(fill="x")
 
+    def _accel(self) -> str:
+        """Return platform-appropriate modifier for shortcuts."""
+        return "Command" if sys.platform == "darwin" else "Control"
+
     def _bind_shortcuts(self):
-        accel = "<Command-" if sys.platform == "darwin" else "<Control-"
-        self.bind(f"{accel}n>", lambda e: self.new_project())
-        self.bind(f"{accel}o>", lambda e: self.open_project())
-        self.bind(f"{accel}s>", lambda e: self.save_project())
+        accel = "Command" if sys.platform == "darwin" else "Control"
+
+        # File shortcuts (existing)
+        self.bind_all(f"<{accel}-n>", lambda e: (self.new_project(), "break"))
+        self.bind_all(f"<{accel}-o>", lambda e: (self.open_project(), "break"))
+        self.bind_all(f"<{accel}-s>", lambda e: (self.save_project(), "break"))
+
+        # Editor shortcuts
+        # Ctrl/Cmd+Enter -> Add Command
+        self.bind_all(f"<{accel}-Return>", self._on_add_command_shortcut)
+
+        # Enter -> Apply changes (only when a command is selected)
+        self.bind_all("<Return>", self._on_apply_changes_shortcut)
+        # Esc -> Clear editor (optional but helpful)
+        self.bind_all("<Escape>", lambda e: (self.clear_command_editor(), "break"))
+
+        # Delete/Backspace -> Delete selected command (only when commands table has focus)
+        self.commands.bind("<Delete>", self._on_delete_command_shortcut)
+        self.commands.bind("<BackSpace>", self._on_delete_command_shortcut)
+
+        # Optional: Ctrl/Cmd+F -> focus Command field
+        self.bind_all(f"<{accel}-f>", self._focus_command_field)
 
         self.protocol("WM_DELETE_WINDOW", self._on_exit)
 
@@ -483,7 +511,76 @@ class SideKitGUI(tk.Tk):
 
     # ---------- Command ops ----------
 
+    def populate_editor_from_selected_command(self):
+        """Load the selected command into the editor fields."""
+        t = self._selected_test()
+        if not t:
+            self.editing_command_id = None
+            return
+
+        sel = self.commands.selection()
+        if not sel:
+            self.editing_command_id = None
+            return
+
+        cid = sel[0]
+        cmd = next((c for c in t.commands if c.id == cid), None)
+        if not cmd:
+            self.editing_command_id = None
+            return
+        
+        self.editing_command_id = cid
+        self.var_cmd.set(cmd.command)
+        self.var_tgt.set(cmd.target)
+        self.var_val.set(cmd.value)
+        self.var_cmt.set(cmd.comment or "")
+        
+    def apply_editor_to_selected_command(self):
+        """Apply editor field values to the currently selected command."""
+        t = self._selected_test()
+        if not t:
+            messagebox.showinfo(APP_TITLE, "Select a test first.")
+            return
+        
+        if not self.editing_command_id:
+            messagebox.showinfo(APP_TITLE, "Select a command row to edit.")
+            return
+
+        cid = self.editing_command_id
+        cmd = next((c for c in t.commands if c.id == cid), None)
+        if not cmd:
+            messagebox.showerror(APP_TITLE, "Selected command no longer exists.")
+            self.editing_command_id = None
+            return
+
+        new_command = self.var_cmd.get().strip()
+        if not new_command:
+            messagebox.showinfo(APP_TITLE, "Command cannot be empty.")
+            return
+
+        cmd.command = new_command
+        cmd.target = self.var_tgt.get()
+        cmd.value = self.var_val.get()
+        cmt = self.var_cmt.get().strip()
+        cmd.comment = cmt if cmt else None
+
+        # update view row
+        self.commands.item(cid, values=(cmd.command, cmd.target, cmd.value, cmd.comment or ""))
+
+        self._mark_dirty(True)
+        self.status.set("Applied changes to selected command.")
+
+    def clear_command_editor(self):
+        """Clear the editor fields and editing state (does not modify any commands)."""
+        self.editing_command_id = None
+        self.var_cmd.set("")
+        self.var_tgt.set("")
+        self.var_val.set("")
+        self.var_cmt.set("")
+        self.commands.selection_remove(self.commands.selection())
+
     def _clear_commands(self):
+        self.editing_command_id = None
         for r in self.commands.get_children():
             self.commands.delete(r)
         self.var_cmd.set("")
@@ -517,47 +614,22 @@ class SideKitGUI(tk.Tk):
         newc = SideCommand(command=cmd, target=target, value=value, comment=comment)
         t.commands.append(newc)
         self.commands.insert("", "end", iid=newc.id, values=(cmd, target, value, comment or ""))
+
         self._mark_dirty(True)
 
+        # Select new row and load it into editor (optional, but nice UX)
+        self.commands.selection_set(newc.id)
+        self.commands.see(newc.id)
+        self.populate_editor_from_selected_command()
+
+        # If you prefer to keep the fields cleared after adding, comment the above
+        # and keep your existing clear logic instead.
+
         # reset quick-entry fields for fast data entry
-        self.var_cmd.set("")
-        self.var_tgt.set("")
-        self.var_val.set("")
-        self.var_cmt.set("")
-
-    def edit_selected_command_dialog(self):
-        t = self._selected_test()
-        if not t:
-            return
-        sel = self.commands.selection()
-        if not sel:
-            return
-        cid = sel[0]
-        cmd = next((c for c in t.commands if c.id == cid), None)
-        if not cmd:
-            return
-
-        # inline edit using the same fields
-        self.var_cmd.set(cmd.command)
-        self.var_tgt.set(cmd.target)
-        self.var_val.set(cmd.value)
-        self.var_cmt.set(getattr(cmd, "comment", "") or "")
-
-        if messagebox.askyesno(APP_TITLE, "Apply edits to selected command?"):
-            cmd.command = self.var_cmd.get().strip() or cmd.command
-            cmd.target = self.var_tgt.get()
-            cmd.value = self.var_val.get()
-            cmt = self.var_cmt.get().strip()
-            cmd.comment = cmt if cmt else None
-
-            self.commands.item(cid, values=(cmd.command, cmd.target, cmd.value, cmd.comment or ""))
-            self._mark_dirty(True)
-
-        # clear editor after applying or canceling
-        self.var_cmd.set("")
-        self.var_tgt.set("")
-        self.var_val.set("")
-        self.var_cmt.set("")
+        # self.var_cmd.set("")
+        # self.var_tgt.set("")
+        # self.var_val.set("")
+        # self.var_cmt.set("")
 
     def delete_selected_command(self):
         t = self._selected_test()
@@ -573,7 +645,68 @@ class SideKitGUI(tk.Tk):
         t.commands = [c for c in t.commands if c.id != cid]
         # remove from view
         self.commands.delete(cid)
+        if self.editing_command_id == cid:
+            self.clear_command_editor()
         self._mark_dirty(True)
+
+    def _on_add_command_shortcut(self, event=None):
+        """
+        Ctrl/Cmd+Enter: Add a new command using editor fields.
+        Works anywhere in the window (bind_all).
+        """
+        try:
+            self.add_command_from_fields()
+        except Exception as e:
+            # Handle any exceptions if necessary
+            print(f"Error adding command: {e}")
+        return "break"  # Move return outside of finally
+
+    def _on_apply_changes_shortcut(self, event=None):
+        """
+        Enter: Apply edits to selected command ONLY if we are in edit mode.
+        Otherwise, let normal widget behavior continue (e.g., buttons, dialogs).
+        """
+        # If a modal dialog is open, don't interfere
+        if self.focus_get() and isinstance(self.focus_get(), tk.Entry):
+            # If user is typing and a command is selected for editing, apply.
+            if getattr(self, "editing_command_id", None):
+                self.apply_editor_to_selected_command()
+                return "break"
+            # Otherwise allow normal behavior in entry fields
+            return None
+
+        # If not in an entry, still apply if in edit mode
+        if getattr(self, "editing_command_id", None):
+            self.apply_editor_to_selected_command()
+            return "break"
+
+        return None
+
+
+    def _on_delete_command_shortcut(self, event=None):
+        """
+        Delete/Backspace: Delete the selected command row
+        when focus is on the command Treeview.
+        """
+        try:
+            self.delete_selected_command()
+        except Exception as e:
+            # Handle any exceptions if necessary
+            print(f"Error deleting command: {e}")
+        return "break"  # Move return outside of finally
+
+    def _focus_command_field(self, event=None):
+        """Ctrl/Cmd+F: Focus the Command entry field for fast editing."""
+        try:
+            # If you stored the Entry widget, call .focus_set() on it.
+            # If not stored, you can focus by name. Recommended: store it (see below).
+            if hasattr(self, "entry_cmd"):
+                self.entry_cmd.focus_set()
+                self.entry_cmd.select_range(0, tk.END)
+        except Exception as e:
+            # Handle any exceptions if necessary
+            print(f"Error focusing command field: {e}")
+        return "break"
 
     # ---------- Suites ops ----------
 
